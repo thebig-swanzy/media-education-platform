@@ -1,0 +1,357 @@
+// Prisma schema for the Media Education Platform.
+// Provider assumes PostgreSQL (works directly with Supabase's Postgres too).
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// -------------------------------------------------------------------------
+// Enums
+// -------------------------------------------------------------------------
+
+enum Role {
+  STUDENT
+  INSTRUCTOR
+  ADMIN
+}
+
+enum CourseLevel {
+  BEGINNER
+  INTERMEDIATE
+  ADVANCED
+}
+
+enum ProgressStatus {
+  NOT_STARTED
+  IN_PROGRESS
+  COMPLETED
+}
+
+enum FavoriteType {
+  COURSE
+  LESSON
+  TUTORIAL
+  RESOURCE
+}
+
+enum EnrollmentStatus {
+  ACTIVE
+  COMPLETED
+  REFUNDED
+}
+
+// -------------------------------------------------------------------------
+// Identity
+// -------------------------------------------------------------------------
+
+model User {
+  id             String   @id @default(cuid())
+  authProviderId String   @unique // Clerk/Auth.js external user id
+  name           String
+  email          String   @unique
+  avatarUrl      String?
+  role           Role     @default(STUDENT)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  enrollments        Enrollment[]
+  lessonProgress     LessonProgress[]
+  favorites          Favorite[]
+  certificates       Certificate[]
+  forumPosts         ForumPost[]
+  forumReplies       ForumReply[]
+  showcaseSubmissions ShowcaseSubmission[]
+  challengeEntries   ChallengeEntry[]
+  qnaQuestions       QnaQuestion[]
+  chatSessions       ChatSession[]
+
+  @@index([email])
+}
+
+// -------------------------------------------------------------------------
+// Courses & Lessons
+// -------------------------------------------------------------------------
+
+model Course {
+  id          String      @id @default(cuid())
+  title       String
+  slug        String      @unique
+  description String
+  level       CourseLevel @default(BEGINNER)
+  priceCents  Int         @default(0)
+  currency    String      @default("USD")
+  thumbnailUrl String?
+  publishedAt DateTime?
+  createdAt   DateTime    @default(now())
+  updatedAt   DateTime    @updatedAt
+
+  lessons     Lesson[]
+  enrollments Enrollment[]
+  certificates Certificate[]
+  favorites   Favorite[]
+
+  @@index([slug])
+  @@index([level])
+}
+
+model Lesson {
+  id         String   @id @default(cuid())
+  courseId   String
+  course     Course   @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  title      String
+  videoUrl   String
+  order      Int
+  durationSeconds Int  @default(0)
+  createdAt  DateTime @default(now())
+
+  progress   LessonProgress[]
+  favorites  Favorite[]
+
+  @@index([courseId, order])
+}
+
+model Enrollment {
+  id         String            @id @default(cuid())
+  userId     String
+  user       User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  courseId   String
+  course     Course            @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  status     EnrollmentStatus  @default(ACTIVE)
+  enrolledAt DateTime          @default(now())
+
+  @@unique([userId, courseId])
+  @@index([userId])
+  @@index([courseId])
+}
+
+model LessonProgress {
+  id           String         @id @default(cuid())
+  userId       String
+  user         User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  lessonId     String
+  lesson       Lesson         @relation(fields: [lessonId], references: [id], onDelete: Cascade)
+  status       ProgressStatus @default(NOT_STARTED)
+  lastPositionSeconds Int     @default(0)
+  updatedAt    DateTime       @updatedAt
+
+  @@unique([userId, lessonId])
+  @@index([userId])
+}
+
+model Certificate {
+  id              String   @id @default(cuid())
+  userId          String
+  user            User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  courseId        String
+  course          Course   @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  issuedAt        DateTime @default(now())
+  certificateUrl  String
+
+  @@unique([userId, courseId])
+  @@index([userId])
+}
+
+// -------------------------------------------------------------------------
+// Tutorials, Resources, Software, FAQs
+// -------------------------------------------------------------------------
+
+model Tutorial {
+  id          String      @id @default(cuid())
+  title       String
+  slug        String      @unique
+  content     String      // rich text / markdown, or a reference into the CMS
+  category    String
+  software    String?
+  level       CourseLevel @default(BEGINNER)
+  publishedAt DateTime?
+  createdAt   DateTime    @default(now())
+
+  favorites   Favorite[]
+
+  @@index([slug])
+  @@index([category])
+}
+
+model Resource {
+  id            String   @id @default(cuid())
+  title         String
+  fileUrl       String
+  category      String
+  downloadable  Boolean  @default(true)
+  createdAt     DateTime @default(now())
+
+  favorites     Favorite[]
+
+  @@index([category])
+}
+
+model SoftwareEntry {
+  id          String   @id @default(cuid())
+  name        String
+  category    String
+  description String
+  link        String?
+  createdAt   DateTime @default(now())
+
+  @@index([category])
+}
+
+model Faq {
+  id       String @id @default(cuid())
+  question String
+  answer   String
+  category String
+
+  @@index([category])
+}
+
+// -------------------------------------------------------------------------
+// Favorites (polymorphic across content types)
+// -------------------------------------------------------------------------
+
+model Favorite {
+  id          String       @id @default(cuid())
+  userId      String
+  user        User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  contentType FavoriteType
+  courseId    String?
+  course      Course?      @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  lessonId    String?
+  lesson      Lesson?      @relation(fields: [lessonId], references: [id], onDelete: Cascade)
+  tutorialId  String?
+  tutorial    Tutorial?    @relation(fields: [tutorialId], references: [id], onDelete: Cascade)
+  resourceId  String?
+  resource    Resource?    @relation(fields: [resourceId], references: [id], onDelete: Cascade)
+  createdAt   DateTime     @default(now())
+
+  @@index([userId, contentType])
+}
+
+// -------------------------------------------------------------------------
+// Community
+// -------------------------------------------------------------------------
+
+model ForumPost {
+  id        String       @id @default(cuid())
+  userId    String
+  user      User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  title     String
+  body      String
+  category  String
+  createdAt DateTime     @default(now())
+
+  replies   ForumReply[]
+
+  @@index([category])
+}
+
+model ForumReply {
+  id        String    @id @default(cuid())
+  postId    String
+  post      ForumPost @relation(fields: [postId], references: [id], onDelete: Cascade)
+  userId    String
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  body      String
+  createdAt DateTime  @default(now())
+
+  @@index([postId])
+}
+
+model ShowcaseSubmission {
+  id          String   @id @default(cuid())
+  userId      String
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  title       String
+  mediaUrl    String
+  description String?
+  likes       Int      @default(0)
+  createdAt   DateTime @default(now())
+
+  @@index([userId])
+}
+
+model Challenge {
+  id          String   @id @default(cuid())
+  title       String
+  description String
+  startDate   DateTime
+  endDate     DateTime
+
+  entries     ChallengeEntry[]
+
+  @@index([startDate, endDate])
+}
+
+model ChallengeEntry {
+  id          String    @id @default(cuid())
+  challengeId String
+  challenge   Challenge @relation(fields: [challengeId], references: [id], onDelete: Cascade)
+  userId      String
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  mediaUrl    String
+  createdAt   DateTime  @default(now())
+
+  @@index([challengeId])
+}
+
+model QnaQuestion {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  question  String
+  answer    String?
+  answered  Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  @@index([answered])
+}
+
+model Event {
+  id                String   @id @default(cuid())
+  title             String
+  description       String
+  date              DateTime
+  locationOrLink    String
+
+  @@index([date])
+}
+
+model Announcement {
+  id          String   @id @default(cuid())
+  title       String
+  body        String
+  publishedAt DateTime @default(now())
+
+  @@index([publishedAt])
+}
+
+// -------------------------------------------------------------------------
+// Newsletter & Chat
+// -------------------------------------------------------------------------
+
+model NewsletterSubscriber {
+  id            String   @id @default(cuid())
+  email         String   @unique
+  categories    String[] // e.g. ["weekly_tips", "photography", "editing", "ai_updates", "free_resources"]
+  subscribedAt  DateTime @default(now())
+  unsubscribedAt DateTime?
+
+  @@index([email])
+}
+
+model ChatSession {
+  id          String   @id @default(cuid())
+  userId      String?
+  user        User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+  messagesJson Json    @default("[]")
+  provider    String?  // which AI provider handled this session, for analytics
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([userId])
+}
